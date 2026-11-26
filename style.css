@@ -2592,3 +2592,8 @@ body {
   transition: background 0.15s;
 }
 .btn-clear-venc:hover { background: rgba(148,163,184,0.1); }
+
+/* Seña y fecha en filas completas: los controles nativos no deben recortar el importe. */
+@media (max-width: 600px) {
+  #cancelacionSenaFields { grid-template-columns: minmax(0, 1fr); }
+}

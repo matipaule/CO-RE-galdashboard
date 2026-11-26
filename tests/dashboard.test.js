@@ -547,10 +547,10 @@ test("prórroga: el 31/12 es inclusivo y el vencimiento automático se recorta a
   assert.equal(enero.api.generarTextoWhatsApp(3),"");
 });
 
-test("index.html refleja la vigencia hasta el 31/12/2026 y la versión 2026-11-26a",()=>{
+test("index.html refleja la vigencia hasta el 31/12/2026 y la versión 2026-11-26b",()=>{
   assert.doesNotMatch(html,/31\/10|31 de octubre|en octubre|Campaña de octubre/);
   assert.match(html,/31 de diciembre de 2026/);
-  assert.equal(html.match(/\?v=2026-11-26a/g).length,3);
+  assert.equal(html.match(/\?v=2026-11-26b/g).length,3);
 });
 
 test("alternativas muestra el saldo una vez y conserva los importes en un resumen breve",()=>{
