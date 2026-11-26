@@ -163,14 +163,18 @@ function actualizarModalidadManual() {
   actualizarPreviewManual();
 }
 
-// "Cancelación" es un pago único con quita: se calcula y valida como 1 pago en modalidad quita.
-// Sólo cambia cómo se muestra en el PDF y en el texto. No lleva cuotas ni anticipo.
+// La cancelación simple conserva su pago único. La variante con seña usa dos
+// movimientos, pero mantiene la pauta cancelatoria confirmada por el usuario.
+function esCancelacionConSenaManual() {
+  return document.getElementById("manualModalidad")?.value === "cancelacion_sena";
+}
+
 function esCancelacionManual() {
-  return document.getElementById("manualModalidad")?.value === "cancelacion";
+  return document.getElementById("manualModalidad")?.value === "cancelacion" || esCancelacionConSenaManual();
 }
 
 function cuotasManual() {
-  return esCancelacionManual() ? 1 : Number(document.getElementById("manualCuotas").value);
+  return esCancelacionConSenaManual() ? 2 : esCancelacionManual() ? 1 : Number(document.getElementById("manualCuotas").value);
 }
 
 // Muestra "Cuotas" y "Anticipo / seña" sólo en las modalidades con cuotas.
@@ -180,11 +184,12 @@ function actualizarVisibilidadManual() {
   if (grpCuotas) grpCuotas.style.display = cancelacion || esAnticipo() ? "none" : "";
   const anticipo = document.querySelector(".anticipo-section");
   if (anticipo) anticipo.style.display = cancelacion ? "none" : "";
+  document.getElementById("cancelacionSenaFields").style.display = esCancelacionConSenaManual() ? "grid" : "none";
 }
 
 function actualizarLabelFechaManual() {
   const label = document.querySelector('label[for="manualPrimeraCuota"]');
-  if (label) label.innerHTML = (esCancelacionManual() ? "Fecha de pago cancelatorio" : "Fecha del primer pago") +
+  if (label) label.innerHTML = (esCancelacionConSenaManual() ? "Fecha límite del saldo cancelatorio" : esCancelacionManual() ? "Fecha de pago cancelatorio" : "Fecha del primer pago") +
     ' <span class="label-required">*</span>';
 }
 
@@ -192,11 +197,26 @@ function obtenerPlanManualGalicia() {
   const deuda = Number(document.getElementById("manualDeuda").value);
   const total = Number(document.getElementById("manualCapital").value);
   const cancelacion = esCancelacionManual();
-  const modalidad = cancelacion ? "quita" : document.getElementById("manualModalidad").value || "quita";
+  const conSena = esCancelacionConSenaManual();
+  const modalidad = conSena ? "cancelacion_sena" : cancelacion ? "quita" : document.getElementById("manualModalidad").value || "quita";
   const base = deuda * 1.242;
   const anticipo = esAnticipo() ? getDatosAnticipo(total) : null;
   const cuotas = anticipo ? anticipo.nCuotas + 1 : cuotasManual();
   let plan = crearPlanFijoGalicia(total, cuotas);
+  if (conSena) {
+    const sena = Number(document.getElementById("manualSenaMonto").value);
+    const senaCentavos = aCentavos(sena), totalCentavos = aCentavos(total);
+    if (senaCentavos <= 0 || senaCentavos >= totalCentavos) throw Error("La seña debe ser mayor a $0 y menor al total de cancelación.");
+    const saldo = (totalCentavos-senaCentavos)/100;
+    const pagos = [repartirPagoGalicia(sena),repartirPagoGalicia(saldo)];
+    const capitalBanco = pagos.reduce((s,p)=>s+p.banco,0);
+    const honorariosAgencia = pagos.reduce((s,p)=>s+p.honorarios,0);
+    plan = {...plan,pagos,capitalBanco,honorariosAgencia,montoRecuperar:capitalBanco+honorariosAgencia,
+      valorCuota:pagos[1].importe,ultimaCuota:pagos[1].importe,
+      cancelacionConSena:{senaOriginal:sena,saldoOriginal:saldo,
+        fechaSena:document.getElementById("manualSenaFecha").value,
+        fechaSaldo:document.getElementById("manualPrimeraCuota").value}};
+  }
   if (anticipo) {
     if (anticipo.anticipo <= 0 || anticipo.anticipo >= total) throw Error("El anticipo/seña debe ser mayor a $0 y menor al total.");
     const saldo = crearPlanFijoGalicia((aCentavos(total)-aCentavos(anticipo.anticipo))/100, anticipo.nCuotas);
@@ -208,9 +228,9 @@ function obtenerPlanManualGalicia() {
       anticipo: {...anticipo, anticipo: pagos[0].importe, saldo: saldo.montoRecuperar, cuotaValor: saldo.valorCuota}};
   }
   return {...plan, modalidad, tna: 0, cancelacion,
-    deudaConHonorarios: base, porcentaje: modalidad === "quita" ? Math.max(0, (1-plan.montoRecuperar/base)*100) : 0,
-    montoDescuento: modalidad === "quita" ? Math.max(0,base-plan.montoRecuperar) : 0,
-    label: cancelacion ? "Cancelación" : modalidad === "quita" ? cuotas + " Pagos" : "Acuerdo " + cuotas + " meses"};
+    deudaConHonorarios: base, porcentaje: modalidad === "quita" || conSena ? Math.max(0, (1-plan.montoRecuperar/base)*100) : 0,
+    montoDescuento: modalidad === "quita" || conSena ? Math.max(0,base-plan.montoRecuperar) : 0,
+    label: conSena ? "Cancelación con seña y saldo único" : cancelacion ? "Cancelación" : modalidad === "quita" ? cuotas + " Pagos" : "Acuerdo " + cuotas + " meses"};
 }
 
 function actualizarPreviewManual() {
@@ -226,16 +246,17 @@ function actualizarPreviewManual() {
   const base = deuda * 1.242;
   document.getElementById("previewBase").textContent = formatARS(base);
   document.getElementById("previewTotal").textContent = formatARS(plan?.montoRecuperar ?? total);
-  document.getElementById("previewDesc").textContent = plan ? (plan.modalidad === "quita" ? plan.porcentaje.toFixed(2) + "% OFF" : "TNA " + Math.round(plan.tna*100) + "%") : "—";
-  const modalidad = esCancelacionManual() ? "quita" : document.getElementById("manualModalidad").value;
+  document.getElementById("previewDesc").textContent = plan ? (plan.modalidad !== "acuerdo0" ? plan.porcentaje.toFixed(2) + "% OFF" : "TNA " + Math.round(plan.tna*100) + "%") : "—";
+  const modalidad = esCancelacionConSenaManual() ? "cancelacion_sena" : esCancelacionManual() ? "quita" : document.getElementById("manualModalidad").value;
   actualizarLabelFechaManual();
   const cantidad = plan?.cuotas || cuotasManual();
   const contexto = { ...contextoPoliticaGalicia(true), cuotas: cantidad, modalidad };
-  const limite = modalidad === "quita" && deudaValida ? limiteQuitaGalicia(cantidad, deuda, contexto) : 0;
+  const limite = (modalidad === "quita" || modalidad === "cancelacion_sena") && deudaValida ? limiteQuitaGalicia(cantidad, deuda, contexto) : 0;
   document.getElementById("manualDescHint").textContent = !deudaValida || deuda <= 0 ? "" : limite != null
     ? "Máx. " + Math.round(limite*100) + "% de quita · mínimo " + formatARS(minimoTotalGalicia(deuda, limite)/100) : "Cantidad de pagos fuera de pauta.";
   const res = document.getElementById("anticipoResumen");
   if (res && plan?.anticipo) res.textContent = detalleCuentaGalicia(plan, "importe") + " = " + formatARS(plan.montoRecuperar);
+  document.getElementById("manualSaldoCancelatorio").value = plan?.cancelacionConSena ? formatARS(plan.pagos[1].importe) : "";
   const alerta = document.getElementById("previewAlerta");
   alerta.textContent = error; alerta.style.display = error ? "block" : "none";
   const msg = document.getElementById("manualValidMsg");
@@ -323,7 +344,7 @@ function prepararPDF(nombre, dni, producto, deuda, cuotas, capitalAcordado) {
 }
 
 function initManualListeners() {
-  ["manualCapital","manualDeuda","manualCuotas","manualPrimeraCuota","manualMora","manualVencimiento","anticipoMonto","anticipoCuotas"].forEach(id => {
+  ["manualCapital","manualDeuda","manualCuotas","manualPrimeraCuota","manualMora","manualVencimiento","manualSenaMonto","manualSenaFecha","anticipoMonto","anticipoCuotas"].forEach(id => {
     document.getElementById(id)?.addEventListener("input", actualizarPreviewManual);
   });
   document.getElementById("manualDeuda")?.addEventListener("change", actualizarModalidadManual);
@@ -444,20 +465,29 @@ function erroresPlanGalicia(deuda, plan, manual = false) {
     modalidad: plan.modalidad || "quita", quitaSolicitada: plan.quitaSolicitada ?? null, ...contexto });
   // El calendario manual no se recorta: con vencimiento posterior al fin de campaña y pago
   // dentro de ella, indicar cómo aplica el cancelatorio habitual sin cambiar fechas ni montos.
-  if (manual && plan.cuotas === 1 && plan.modalidad === "quita" && contexto.vencimiento > POLITICA_GALICIA.hasta
+  if (manual && (plan.cuotas === 1 && plan.modalidad === "quita" || plan.modalidad === "cancelacion_sena") && contexto.vencimiento > POLITICA_GALICIA.hasta
     && contexto.primeraCuota <= POLITICA_GALICIA.hasta) {
     const fin = fechaTextoGalicia(POLITICA_GALICIA.hasta);
     errores.push("Vencimiento posterior al " + fin + ": si el pago también es posterior, cambiá «" +
-      (plan.cancelacion ? "Fecha de pago cancelatorio" : "Fecha del primer pago") +
+      (plan.cancelacionConSena ? "Fecha límite del saldo cancelatorio" : plan.cancelacion ? "Fecha de pago cancelatorio" : "Fecha del primer pago") +
       "» a esa fecha (fuera de campaña, tope 70% de quita en un pago); si no, elegí un vencimiento hasta el " + fin + ".");
   }
   const pagos = plan.pagos || [];
+  if (plan.modalidad === "cancelacion_sena") {
+    const sena = plan.cancelacionConSena;
+    if (!manual || !esCancelacionConSenaManual() || !plan.cancelacion || !sena || plan.cuotas !== 2 || plan.anticipo) {
+      errores.push("La cancelación con seña sólo admite una seña y un saldo único en emisión manual.");
+    }
+    if (!fechaISOValida(sena?.fechaSena) || sena.fechaSena < contexto.fecha || sena.fechaSena > contexto.primeraCuota || sena.fechaSaldo !== contexto.primeraCuota) {
+      errores.push("Indicá una fecha de seña desde hoy y anterior o igual a la fecha del saldo cancelatorio.");
+    }
+  } else if (plan.cancelacionConSena) errores.push("La seña cancelatoria no corresponde a la modalidad seleccionada.");
   if (pagos.length !== plan.cuotas || pagos.some(p=>
     ![p.importe,p.banco,p.honorarios].every(n=>Number.isSafeInteger(n) && n>=0) || p.importe<=0 || p.banco+p.honorarios!==p.importe) ||
     pagos.reduce((s,p)=>s+p.importe,0)!==plan.montoRecuperar ||
     pagos.reduce((s,p)=>s+p.banco,0)!==plan.capitalBanco ||
     pagos.reduce((s,p)=>s+p.honorarios,0)!==plan.honorariosAgencia ||
-    pagos[plan.anticipo ? 1 : 0]?.importe!==plan.valorCuota || pagos.at(-1)?.importe!==plan.ultimaCuota) {
+    pagos[plan.anticipo || plan.cancelacionConSena ? 1 : 0]?.importe!==plan.valorCuota || pagos.at(-1)?.importe!==plan.ultimaCuota) {
     errores.push("Los importes de banco, honorarios, cuotas y total no coinciden. Volvé a calcular.");
   }
   return errores;
@@ -478,6 +508,7 @@ function describirPagosGalicia(plan, campo = "importe") {
 }
 
 function detalleCuentaGalicia(plan, campo) {
+  if (plan.cancelacionConSena) return `Seña a cuenta ${formatARS(plan.pagos[0][campo])} + saldo cancelatorio ${formatARS(plan.pagos[1][campo])}`;
   if (!plan.anticipo) return describirPagosGalicia(plan, campo);
   const etiqueta = plan.anticipo.modo === 2 ? "Seña" : "Anticipo";
   return `${etiqueta} ${formatARS(plan.pagos[0][campo])} + ${describirPagosGalicia({ pagos: plan.pagos.slice(1) }, campo)}`;
@@ -1054,9 +1085,9 @@ function crearTextoPropuestaGalicia(plan, estado, manual = false) {
   const detalleProductos = productos.length ? productos.map(p=>p.tipo+(p.numero ? " · "+p.numero : "")).join("\n") : "(según acuerdo)";
   const condicion = plan.modalidad === "acuerdo0" ? "Beneficio: TNA 0% · Sin quita"
     : "Beneficio aplicado: "+Number(plan.porcentaje.toFixed(2))+"% de quita";
-  const detalle = campo => !plan.anticipo && plan.cuotas > 1 && plan.pagos[0][campo] === plan.pagos.at(-1)[campo]
+  const detalle = campo => !plan.anticipo && !plan.cancelacionConSena && plan.cuotas > 1 && plan.pagos[0][campo] === plan.pagos.at(-1)[campo]
     ? plan.cuotas+" de "+formatARS(plan.pagos[0][campo]) : detalleCuentaGalicia(plan,campo);
-  const cuota = plan.anticipo || plan.valorCuota !== plan.ultimaCuota ? "Forma de pago: "+detalleCuentaGalicia(plan,"importe")
+  const cuota = plan.anticipo || plan.cancelacionConSena || plan.valorCuota !== plan.ultimaCuota ? "Forma de pago: "+detalleCuentaGalicia(plan,"importe")
     : plan.cancelacion ? "Pago cancelatorio (único): "+formatARS(plan.valorCuota)
     : plan.cuotas === 1 ? "Valor del pago: "+formatARS(plan.valorCuota)
     : "Valor de cada cuota: "+formatARS(plan.valorCuota)+" x "+plan.cuotas+" meses";
@@ -1067,10 +1098,10 @@ function crearTextoPropuestaGalicia(plan, estado, manual = false) {
     ? "Válida hasta la fecha indicada." : "Válida 48 hs hábiles.";
   return `${encabezadoPropuestaGalicia(estado)}
 
-BENEFICIO DE PAGO: ${plan.cancelacion ? "CANCELACIÓN (PAGO ÚNICO)" : plan.cuotas+" "+(plan.cuotas === 1 ? "PAGO" : "PAGOS")}
+BENEFICIO DE PAGO: ${plan.cancelacionConSena ? "CANCELACIÓN CON SEÑA Y SALDO ÚNICO" : plan.cancelacion ? "CANCELACIÓN (PAGO ÚNICO)" : plan.cuotas+" "+(plan.cuotas === 1 ? "PAGO" : "PAGOS")}
 ${condicion}
 ${cuota}
-Fecha del primer pago: ${formatearFechaGalicia(contexto.primeraCuota)}
+${plan.cancelacionConSena ? "Fecha de la seña: "+formatearFechaGalicia(plan.cancelacionConSena.fechaSena)+"\nFecha límite del saldo cancelatorio: "+formatearFechaGalicia(contexto.primeraCuota) : "Fecha del primer pago: "+formatearFechaGalicia(contexto.primeraCuota)}
 Emisión: ${formatearFechaGalicia(hoyArgentina())} · Vence: ${diaVence}, ${formatearFechaGalicia(vencimiento)}
 
 Productos incluidos:
@@ -1306,7 +1337,7 @@ const baseConHon = deudaOriginal * 1.242;
     doc.roundedRect(M,y,W-M*2,altForma,3,3,"FD");
     const col1 = M+6, col2 = W-M-6;
     doc.setTextColor(234,88,12); doc.setFontSize(8); doc.setFont("helvetica","bold");
-    const tipoPlanPDF = anticipoPDF
+    const tipoPlanPDF = plan.cancelacionConSena ? "CANCELACION CON SENA Y SALDO UNICO" : anticipoPDF
       ? "PLAN DE PAGO CON "+(anticipoPDF.modo === 2 ? "SEÑA" : "ANTICIPO")+" + "+anticipoPDF.nCuotas+
         (anticipoPDF.nCuotas === 1 ? " CUOTA MENSUAL" : " CUOTAS MENSUALES")
       : plan.cancelacion ? "CANCELACION TOTAL - PAGO UNICO"
@@ -1323,7 +1354,8 @@ const baseConHon = deudaOriginal * 1.242;
     doc.text(formatARS(montoFinal),col2,y+24.5,{align:"right"});
     doc.setFont("helvetica","normal"); doc.setFontSize(7.5); doc.setTextColor(15,23,42);
     doc.text(doc.splitTextToSize(detalleCuentaGalicia(plan,"importe"),W-M*2-12),col1,y+31);
-    doc.text((plan.cancelacion ? "Cancelacion - fecha de pago: " : "Primera cuota / pago inicial: ")+primeraCuotaPDF,col1,y+40);
+    doc.text(plan.cancelacionConSena ? "Sena: "+formatearFechaGalicia(plan.cancelacionConSena.fechaSena)+" | Saldo cancelatorio hasta: "+primeraCuotaPDF
+      : (plan.cancelacion ? "Cancelacion - fecha de pago: " : "Primera cuota / pago inicial: ")+primeraCuotaPDF,col1,y+40);
     y += altForma+GAP;
     ensureSpace(60);
     doc.setFillColor(255, 255, 255);
@@ -1488,7 +1520,7 @@ function initDniInput() {
    INICIALIZACIÓN
    ───────────────────────────────────────────────────────────────── */
 document.addEventListener("DOMContentLoaded", () => {
-  ["inputPrimeraCuota","manualPrimeraCuota"].forEach(id => {
+  ["inputPrimeraCuota","manualPrimeraCuota","manualSenaFecha"].forEach(id => {
     const el = document.getElementById(id);
     el.value = hoyArgentina();
     el.min = hoyArgentina();

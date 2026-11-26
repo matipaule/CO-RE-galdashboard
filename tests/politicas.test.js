@@ -21,6 +21,24 @@ function cargar() {
 
 const contexto = { fecha: "2026-10-09", primeraCuota: "2026-10-12", moraDias: 631 };
 
+test("cancelación con seña mantiene la pauta de contado sólo con seña y saldo único",()=>{
+  const a=cargar();
+  const p={deuda:20000000,cuotas:2,total:4000002,totalSinRedondeo:4000000,
+    modalidad:"cancelacion_sena",fecha:"2026-11-26",primeraCuota:"2026-11-30"};
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia(p)),[]);
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia({...p,total:3726002,totalSinRedondeo:3726000})),[]);
+  assert.match(a.validarPropuestaGalicia({...p,total:3726002,totalSinRedondeo:3725999.99}).join(" "),/85%.*cancelación con seña/);
+  assert.match(a.validarPropuestaGalicia({...p,modalidad:"quita"}).join(" "),/80%/);
+  for(const cuotas of [1,3,6]) assert.ok(a.validarPropuestaGalicia({...p,cuotas}).length);
+  assert.equal(a.limiteQuitaGalicia(2,20000000,p),.85);
+  assert.equal(a.limiteQuitaGalicia(2,20000000,{...p,primeraCuota:"2027-01-05"}),.70);
+  assert.ok(a.validarPropuestaGalicia({...p,primeraCuota:"2027-01-05"}).length);
+  const habitual={...p,total:8000002,totalSinRedondeo:8000000,primeraCuota:"2027-01-05",vencimiento:"2027-01-06"};
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia(habitual)),[]);
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia({...habitual,fecha:"2027-01-02"})),[]);
+  assert.ok(a.validarPropuestaGalicia({...p,total:3700002,totalSinRedondeo:3700000}).length);
+});
+
 test("topes 85/80/60 y nueve pagos solo con deuda mayor a 20 millones", () => {
   const a = cargar();
   assert.equal(a.limiteQuitaGalicia(1, 100000), .85);

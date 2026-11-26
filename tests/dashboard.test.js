@@ -547,10 +547,10 @@ test("prórroga: el 31/12 es inclusivo y el vencimiento automático se recorta a
   assert.equal(enero.api.generarTextoWhatsApp(3),"");
 });
 
-test("index.html refleja la vigencia hasta el 31/12/2026 y la versión 2026-11-13c",()=>{
+test("index.html refleja la vigencia hasta el 31/12/2026 y la versión 2026-11-26a",()=>{
   assert.doesNotMatch(html,/31\/10|31 de octubre|en octubre|Campaña de octubre/);
   assert.match(html,/31 de diciembre de 2026/);
-  assert.equal(html.match(/\?v=2026-11-13c/g).length,3);
+  assert.equal(html.match(/\?v=2026-11-26a/g).length,3);
 });
 
 test("alternativas muestra el saldo una vez y conserva los importes en un resumen breve",()=>{
@@ -674,6 +674,91 @@ test("la validez del mensaje respeta vencimiento manual y tope de campaña",()=>
 });
 
 module.exports = {cargar};
+
+test("cancelación con seña permite monto y saldo único sin aplicar el tope de dos cuotas",()=>{
+  assert.match(html,/value="cancelacion_sena"/);
+  const f=cargar("2026-11-26T15:00:00Z");
+  f.el("manualModalidad").value="cancelacion_sena"; f.el("manualDeuda").value="20000000";
+  f.el("manualCapital").value="4000000"; f.el("manualSenaMonto").value="500000";
+  f.el("manualSenaFecha").value="2026-11-26"; f.el("manualPrimeraCuota").value="2026-11-30";
+  // Valores viejos de cuotas no deben convertir el saldo en financiación.
+  f.el("manualCuotas").value="6"; f.el("anticipoCheck").checked=true; f.el("anticipoCuotas").value="5";
+  f.api.actualizarModalidadManual();
+  const p=f.api.obtenerPlanManualGalicia();
+  assert.equal(p.modalidad,"cancelacion_sena"); assert.equal(p.cancelacion,true); assert.equal(p.cuotas,2);
+  assert.equal(p.anticipo,undefined); assert.equal(p.totalSinRedondeo,4000000);
+  assert.equal(p.pagos[0].importe,500001); assert.equal(p.pagos[1].importe,3500001);
+  assert.equal(p.montoRecuperar,4000002);
+  assert.match(f.el("manualDescHint").textContent,/Máx\. 85%/);
+  assert.equal(f.el("cancelacionSenaFields").style.display,"grid");
+  assert.equal(f.el("grpManualCuotas").style.display,"none");
+  assert.equal(f.el("btnTextoManual").disabled,false);
+  f.api.generarTextoManual(); f.api.generarPdfManual();
+  assert.deepEqual(f.alertas,[]); assert.equal(f.textos.length,1); assert.equal(f.pdfs.length,1);
+  for(const texto of [f.textos[0],f.pdfs[0].texto]) {
+    assert.match(texto,/500\.001/); assert.match(texto,/3\.500\.001/); assert.match(texto,/4\.000\.002/);
+    assert.match(texto,/26\/11\/2026/); assert.match(texto,/30\/11\/2026/);
+    assert.doesNotMatch(texto,/PAGO [ÚU]NICO|CUOTAS MENSUALES|2 PAGOS/);
+  }
+  assert.match(f.pdfs[0].texto,/CANCELACION CON SENA Y SALDO UNICO/);
+  // Volver al plan normal conserva el 80% y no habilita el mismo importe.
+  f.el("manualModalidad").value="quita"; f.el("anticipoCuotas").value="1";
+  f.api.actualizarPreviewManual(); assert.equal(f.el("btnTextoManual").disabled,true);
+  assert.match(f.el("manualValidMsg").textContent,/80%/);
+});
+
+test("cancelación con seña funciona con distintos importes y rechaza señas inválidas",()=>{
+  const f=cargar("2026-11-26T15:00:00Z");
+  f.el("manualModalidad").value="cancelacion_sena"; f.el("manualDeuda").value="20000000";
+  f.el("manualCapital").value="4000000"; f.el("manualSenaFecha").value="2026-11-26";
+  f.el("manualPrimeraCuota").value="2026-11-30";
+  for(const sena of [1,275000.25,500000,1000000,2000000,3999999.99]) {
+    f.el("manualSenaMonto").value=String(sena); f.api.actualizarPreviewManual();
+    assert.equal(f.el("btnTextoManual").disabled,false,String(sena));
+    const p=f.api.obtenerPlanManualGalicia();
+    assert.equal(p.cancelacionConSena.senaOriginal,sena);
+    assert.equal(Math.round(p.cancelacionConSena.saldoOriginal*100),400000000-Math.round(sena*100));
+    assert.equal(p.pagos.length,2);
+    assert.equal(p.montoRecuperar,p.pagos[0].importe+p.pagos[1].importe);
+    assert.equal(p.montoRecuperar,p.capitalBanco+p.honorariosAgencia);
+    for(const pago of p.pagos) assert.equal(pago.importe,pago.banco+pago.honorarios);
+  }
+  for(const sena of ["", "0", "-1", "4000000", "4000000.01", "0.001", "abc", "Infinity"]) {
+    f.el("manualSenaMonto").value=sena; f.api.actualizarPreviewManual();
+    assert.equal(f.el("btnTextoManual").disabled,true,sena);
+    f.api.generarTextoManual(); f.api.generarPdfManual();
+  }
+  assert.equal(f.textos.length,0); assert.equal(f.pdfs.length,0);
+});
+
+test("cancelación con seña valida ambas fechas y usa el saldo final para el 85 o 70 por ciento",()=>{
+  const f=cargar("2026-11-26T15:00:00Z");
+  f.el("manualModalidad").value="cancelacion_sena"; f.el("manualDeuda").value="20000000";
+  f.el("manualCapital").value="4000000"; f.el("manualSenaMonto").value="500000";
+  for(const [sena,saldo] of [["","2026-11-30"],["2026-11-25","2026-11-30"],
+    ["2026-12-01","2026-11-30"],["2026-11-26",""],["2026-11-26","2026-11-25"],
+    ["2026-02-30","2026-11-30"]]) {
+    f.el("manualSenaFecha").value=sena; f.el("manualPrimeraCuota").value=saldo;
+    f.api.actualizarPreviewManual(); f.api.generarTextoManual(); f.api.generarPdfManual();
+    assert.equal(f.el("btnTextoManual").disabled,true,sena+" / "+saldo);
+  }
+  assert.equal(f.textos.length,0); assert.equal(f.pdfs.length,0);
+  f.el("manualSenaFecha").value="2026-11-26"; f.el("manualPrimeraCuota").value="2026-12-31";
+  f.api.actualizarPreviewManual(); assert.equal(f.el("btnTextoManual").disabled,false);
+  f.el("manualPrimeraCuota").value="2027-01-05";
+  f.api.actualizarPreviewManual(); assert.equal(f.el("btnTextoManual").disabled,true);
+  assert.match(f.el("manualDescHint").textContent,/Máx\. 70%/);
+  f.el("manualCapital").value="8000000"; f.el("manualVencimiento").value="2027-01-06";
+  f.api.actualizarPreviewManual(); f.api.generarTextoManual(); f.api.generarPdfManual();
+  assert.equal(f.el("btnTextoManual").disabled,false);
+  assert.equal(f.textos.length,1); assert.equal(f.pdfs.length,1);
+  assert.match(f.textos[0],/05\/01\/2027/); assert.match(f.pdfs[0].texto,/06\/01\/2027/);
+  // La cancelación simple ignora la seña anterior y vuelve a un único movimiento.
+  f.el("manualModalidad").value="cancelacion"; f.api.actualizarModalidadManual();
+  assert.equal(f.el("cancelacionSenaFields").style.display,"none");
+  assert.equal(f.api.obtenerPlanManualGalicia().cuotas,1);
+  assert.equal(f.api.obtenerPlanManualGalicia().cancelacionConSena,undefined);
+});
 
 test("el PDF identifica contado, cuotas, anticipo, seña y acuerdo TNA 0",()=>{
   const contado=cargar(); contado.api.calcularPropuestas(); contado.api.generarPDF(1);

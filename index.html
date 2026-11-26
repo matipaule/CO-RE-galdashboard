@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=2026-11-13c" />
+  <link rel="stylesheet" href="style.css?v=2026-11-26a" />
   <!-- jsPDF via CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.4.0/jspdf.umd.min.js"></script>
 </head>
@@ -548,7 +548,23 @@
               <option value="quita">Quita · hasta 9 pagos según deuda</option>
               <option value="acuerdo0">Acuerdo · hasta 24 meses · TNA 0%</option>
               <option value="cancelacion">Cancelación · pago único</option>
+              <option value="cancelacion_sena">Cancelación con seña y saldo único</option>
             </select>
+          </div>
+          <div id="cancelacionSenaFields" class="anticipo-fields" style="display:none;grid-column:1 / -1;">
+            <div class="form-group">
+              <label class="form-label" for="manualSenaMonto">Seña / pago a cuenta ($)</label>
+              <input type="number" id="manualSenaMonto" class="form-input" min="0" step="0.01" placeholder="Importe de la seña" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="manualSenaFecha">Fecha de la seña</label>
+              <input type="date" id="manualSenaFecha" class="form-input" />
+            </div>
+            <div class="form-group" style="grid-column:1 / -1;">
+              <label class="form-label" for="manualSaldoCancelatorio">Saldo cancelatorio único</label>
+              <input type="text" id="manualSaldoCancelatorio" class="form-input" readonly />
+              <span class="vencimiento-hint">La seña está incluida en el total acordado, no se suma aparte. El saldo se cancela en una sola entrega, no en cuotas. La quita se valida con la fecha límite del saldo.</span>
+            </div>
           </div>
           <div class="form-group" id="grpManualCuotas">
             <label class="form-label" for="manualCuotas">Cuotas</label>
@@ -794,7 +810,7 @@
   <div class="toast" id="toast"></div>
 
   <!-- ?v= obliga al navegador a bajar la versión nueva. Cambiar la fecha cada vez que se suben cambios. -->
-  <script src="politicas.js?v=2026-11-13c"></script>
-  <script src="script.js?v=2026-11-13c"></script>
+  <script src="politicas.js?v=2026-11-26a"></script>
+  <script src="script.js?v=2026-11-26a"></script>
 </body>
 </html>
