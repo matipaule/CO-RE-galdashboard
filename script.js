@@ -420,12 +420,11 @@ function contextoPoliticaGalicia(manual = false) {
 
 function actualizarEstadoPolitica() {
   const fecha = hoyArgentina();
-  const vigente = fecha >= POLITICA_GALICIA.desde && fecha <= POLITICA_GALICIA.hasta;
   const fin = fechaTextoGalicia(POLITICA_GALICIA.hasta);
   const el = document.getElementById("politicaEstado");
-  el.textContent = vigente ? "Campaña vigente hasta "+fin+". Cancelatorio posterior: 1 pago, hasta 70% de quita."
-    : "Campaña fuera de vigencia (del "+fechaTextoGalicia(POLITICA_GALICIA.desde)+" al "+fin+"). Disponible: cancelatorio en 1 pago, hasta 70% de quita. Financiación pendiente de nuevas pautas.";
-  el.className = vigente ? "" : "politica-error";
+  el.textContent = "Planes en cuotas: sin fecha tope. " + (fecha <= POLITICA_GALICIA.hasta
+    ? "Pago único: hasta 85% de quita hasta el "+fin+"; después, hasta 70%."
+    : "Pago único: hasta 70% de quita (el 85% venció el "+fin+").");
   const deuda = parsearNumero(document.getElementById("inputDeuda").value);
   const mora = contextoPoliticaGalicia().moraDias;
   document.getElementById("acuerdoCeroEstado").textContent = deuda >= POLITICA_GALICIA.deudaAcuerdoCero && Number.isInteger(mora) && mora >= POLITICA_GALICIA.moraAcuerdoCero
@@ -627,11 +626,9 @@ function renderizarTablaEscenarios(deuda, refMonto = null, refTipo = null) {
   const contexto = contextoPoliticaGalicia();
   const habitual = esCancelatorioHabitualGalicia({ ...contexto, cuotas: 1 });
   const fin = fechaTextoGalicia(POLITICA_GALICIA.hasta);
-  document.getElementById("tablaEscenariosPolitica").textContent = contexto.fecha > POLITICA_GALICIA.hasta
-    ? "Campaña vencida el "+fin+". Disponible: cancelatorio en 1 pago, hasta 70% de quita. Las opciones en cuotas requieren nuevas pautas."
-    : habitual
-      ? "Para la fecha elegida: cancelatorio en 1 pago, hasta 70% de quita. 2 y 3 pagos requieren primera cuota hasta el "+fin+". 4 a 6 pagos: hasta 60% (hasta 9 con deuda mayor a $20 millones)."
-      : "Campaña hasta el "+fin+": hasta 85% en 1 pago, 80% en 2 y 3 pagos con primera cuota hasta el "+fin+", y 60% de 4 a 6 pagos (hasta 9 con deuda mayor a $20 millones).";
+  document.getElementById("tablaEscenariosPolitica").textContent =
+    (habitual ? "Para la fecha elegida: hasta 70% en 1 pago" : "Hasta 85% en 1 pago (hasta el "+fin+")")+
+    ", 80% en 2 y 3 pagos y 60% de 4 a 6 pagos (hasta 9 con deuda mayor a $20 millones). Cuotas sin fecha tope.";
   const columnas = cuotasDisponiblesGalicia(deuda);
   document.getElementById("tablaEscenariosHead").innerHTML = '<tr><th>% Quita</th>'+columnas.map(c=>'<th>'+c+' Pago/s</th>').join("")+'</tr>';
   const body = document.getElementById("tablaEscenariosBody");
@@ -1528,8 +1525,7 @@ document.addEventListener("DOMContentLoaded", () => {
   ["inputVencimiento","manualVencimiento"].forEach(id => {
     const el = document.getElementById(id);
     el.min = hoyArgentina();
-    // El validador aplica el tope de campaña según el plan; el cancelatorio
-    // habitual puede vencer después del fin de campaña.
+    // El validador aplica el tope de campaña sólo al pago único; las cuotas no tienen tope.
     el.max = "";
   });
   document.getElementById("inputVencimiento").addEventListener("change",actualizarLivePreview);

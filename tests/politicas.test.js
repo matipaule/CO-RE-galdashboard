@@ -51,13 +51,13 @@ test("topes 85/80/60 y nueve pagos solo con deuda mayor a 20 millones", () => {
   assert.equal(a.cuotasDisponiblesGalicia(20000000.01).includes(7), true);
 });
 
-test("vigencia y primera cuota dentro de campaña se verifican al emitir", () => {
+test("las cuotas no tienen fecha tope, pero sí inicio de pautas y primera cuota desde hoy", () => {
   const a = cargar();
   const p = { deuda: 5000000, cuotas: 3, total: 1242000, ...contexto };
   assert.deepEqual(Array.from(a.validarPropuestaGalicia(p)), []);
   assert.ok(a.validarPropuestaGalicia({ ...p, fecha: "2026-10-06" }).length);
-  assert.ok(a.validarPropuestaGalicia({ ...p, fecha: "2027-01-01", primeraCuota: "2027-01-01" }).length);
-  assert.ok(a.validarPropuestaGalicia({ ...p, primeraCuota: "2027-01-01" }).length);
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia({ ...p, fecha: "2027-01-01", primeraCuota: "2027-01-01" })), []);
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia({ ...p, primeraCuota: "2027-01-01" })), []);
   assert.ok(a.validarPropuestaGalicia({ ...p, primeraCuota: "2026-10-08" }).length);
   assert.ok(a.validarPropuestaGalicia({ ...p, total: p.total - .01 }).length);
 });
@@ -86,21 +86,21 @@ test("prórroga: noviembre y diciembre habilitan 85/80/60, 9 pagos y TNA 0 hasta
       modalidad: "acuerdo0", moraDias: 630, fecha, primeraCuota, vencimiento: "2026-12-31" };
     assert.deepEqual(Array.from(a.validarPropuestaGalicia(acuerdo)), []);
     assert.ok(a.validarPropuestaGalicia({ ...acuerdo, moraDias: 629 }).length);
-    assert.match(a.validarPropuestaGalicia({ ...acuerdo, vencimiento: "2027-01-01" }).join(" "), /31\/12\/2026/);
+    assert.deepEqual(Array.from(a.validarPropuestaGalicia({ ...acuerdo, vencimiento: "2027-01-01" })), []);
   }
-  // 4 a 6 pagos conservan la lógica previa de primer pago: puede caer después del fin.
   assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(6, .60, "2026-12-28", "2027-01-05"))), []);
-  // Desde el 01/01/2027 la campaña no rige: sin cuotas ni TNA 0.
+  // Cuotas y TNA 0 siguen después del 31/12/2026, con los mismos topes de quita.
   for (const [cuotas, quita] of [[2, .80], [3, .80], [4, .60], [6, .60]]) {
-    assert.match(a.validarPropuestaGalicia(propuesta(cuotas, quita, "2027-01-01", "2027-01-04")).join(" "), /31\/12\/2026/);
+    const p = { ...propuesta(cuotas, quita, "2027-01-01", "2027-01-04"), vencimiento: "2027-01-05" };
+    assert.deepEqual(Array.from(a.validarPropuestaGalicia(p)), []);
+    assert.ok(a.validarPropuestaGalicia({ ...propuesta(cuotas, quita + .01, "2027-01-01", "2027-01-04"), vencimiento: null }).length);
   }
   const cero = a.calcularAcuerdoGalicia(10000000, 24, 0);
-  assert.ok(a.validarPropuestaGalicia({ deuda: 10000000, cuotas: 24, total: cero.montoRecuperar, modalidad: "acuerdo0",
-    moraDias: 630, fecha: "2027-01-01", primeraCuota: "2027-01-04" }).length);
-  // 2 y 3 pagos con primera cuota en enero quedan bloqueados aun emitiendo en diciembre.
+  assert.deepEqual(Array.from(a.validarPropuestaGalicia({ deuda: 10000000, cuotas: 24, total: cero.montoRecuperar, totalSinRedondeo: cero.totalSinRedondeo, modalidad: "acuerdo0",
+    moraDias: 630, fecha: "2027-01-01", primeraCuota: "2027-01-04" })), []);
   for (const cuotas of [2, 3]) {
     for (const quita of [.80, .70, .60]) {
-      assert.match(a.validarPropuestaGalicia(propuesta(cuotas, quita, "2026-12-28", "2027-01-04")).join(" "), /primera cuota.*31\/12\/2026/);
+      assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(cuotas, quita, "2026-12-28", "2027-01-04"))), []);
     }
   }
   assert.ok(a.validarPropuestaGalicia(propuesta(1, .85, "2026-10-06", "2026-10-06")).length);
@@ -125,7 +125,7 @@ test("cancelatorio fuera de campaña permite hasta 70% con pago desde enero de 2
   }
 });
 
-test("la excepción cancelatoria conserva la campaña y no autoriza cuotas nuevas", () => {
+test("el pago único conserva la campaña y las cuotas no tienen fecha tope", () => {
   const a = cargar();
   const propuesta = (cuotas, quita, fecha, primeraCuota) => {
     const p = a.calcularPlanGalicia(1000000, cuotas, quita);
@@ -134,12 +134,12 @@ test("la excepción cancelatoria conserva la campaña y no autoriza cuotas nueva
   };
   assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(1, .85, "2026-12-23", "2026-12-31"))), []);
   for (const cuotas of [2, 3]) {
-    assert.match(a.validarPropuestaGalicia(propuesta(cuotas, .70, "2026-12-23", "2027-01-05")).join(" "), /primera cuota.*31\/12\/2026/);
+    assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(cuotas, .80, "2026-12-23", "2027-01-05"))), []);
   }
   for (const cuotas of [4, 5, 6]) {
     assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(cuotas, .60, "2026-12-23", "2027-01-05"))), []);
     assert.ok(a.validarPropuestaGalicia(propuesta(cuotas, .70, "2026-12-23", "2027-01-05")).length);
-    assert.ok(a.validarPropuestaGalicia(propuesta(cuotas, .60, "2027-01-04", "2027-01-05")).length);
+    assert.deepEqual(Array.from(a.validarPropuestaGalicia(propuesta(cuotas, .60, "2027-01-04", "2027-01-05"))), []);
   }
   const cancelatorio = propuesta(1, .70, "2027-01-04", "2027-01-05");
   for (const primeraCuota of ["", "2027-01-03", "2027-01-32"]) {

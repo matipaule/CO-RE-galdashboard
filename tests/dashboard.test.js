@@ -311,8 +311,9 @@ test("fecha de campaña y cambios de deuda se verifican de nuevo al exportar",()
   const {api,el,pdfs,alertas}=cargar();
   api.calcularPropuestas();
   el("inputPrimeraCuota").value="2027-01-01";
-  assert.equal(api.generarTextoWhatsApp(3),"");
+  assert.notEqual(api.generarTextoWhatsApp(3),"");
   assert.notEqual(api.generarTextoWhatsApp(6),"");
+  assert.equal(api.generarTextoWhatsApp(1),""); // 85% de contado sí conserva la fecha tope
   el("inputPrimeraCuota").value="2026-10-09"; el("inputDeuda").value="7000000";
   api.generarPDF(6); assert.equal(pdfs.length,0);
   assert.match(alertas.at(-1),/cambió/);
@@ -325,8 +326,8 @@ test("primera fecha en enero de 2027 habilita cancelatorio al 70 y explica los p
   const filas=el("tablaEscenariosBody").children;
   assert.match(filas.find(tr=>tr.dataset.quita===70).children[1].textContent,/372\.600/);
   assert.equal(filas.find(tr=>tr.dataset.quita===75).children[1].textContent,"—");
-  assert.match(el("tablaEscenariosPolitica").textContent,/1 pago.*70%/);
-  assert.match(el("tablaEscenariosPolitica").textContent,/2 y 3.*31\/12\/2026/);
+  assert.match(el("tablaEscenariosPolitica").textContent,/70% en 1 pago.*Cuotas sin fecha tope/);
+  assert.notEqual(filas.find(tr=>tr.dataset.quita===80).children[3].textContent,"—");
   api.calcularPropuestas();
   assert.equal(api.estado().resultados[1].porcentaje,70);
   assert.match(api.generarTextoWhatsApp(1),/70%/);
@@ -343,7 +344,7 @@ test("en enero de 2027 cancelatorio funciona en automático, inversa y manual co
     f.el(prefijo+"PrimeraCuota").value="2027-01-05";
   }
   f.api.actualizarEstadoPolitica();
-  assert.match(f.el("politicaEstado").textContent,/cancelatori.*70%/i);
+  assert.match(f.el("politicaEstado").textContent,/sin fecha tope.*Pago único: hasta 70%/);
   f.api.calcularPropuestas();
   const texto=f.api.generarTextoWhatsApp(1);
   assert.match(texto,/70%/); assert.match(texto,/Vence: mié, 06\/01\/2027/);
@@ -438,28 +439,28 @@ test("cancelación manual: vencimiento de enero con pago de diciembre se explica
   assert.match(el("manualDescHint").textContent,/Máx\. 85%/);
   api.generarPdfManual(); assert.equal(pdfs.length,2); assert.match(pdfs[1].texto,/31\/12\/2026/);
   el("manualVencimiento").value="2027-01-05";
-  // Financiación: no se extiende a enero ni por pago ni por vencimiento.
+  // Las cuotas no tienen tope: ni por pago ni por vencimiento en enero.
   el("manualModalidad").value="quita"; el("manualCuotas").value="2"; el("manualCapital").value="248400";
   for (const [pago,venc] of [["2027-01-07","2027-01-05"],["2026-12-28","2027-01-05"]]) {
     el("manualPrimeraCuota").value=pago; el("manualVencimiento").value=venc; api.actualizarModalidadManual();
-    assert.equal(el("btnGenerarManual").disabled,true);
-    assert.doesNotMatch(el("manualValidMsg").textContent,/Fecha de pago cancelatorio/);
+    assert.equal(el("btnGenerarManual").disabled,false);
     api.generarTextoManual(); api.generarPdfManual();
-    assert.equal(textos.length,1); assert.equal(pdfs.length,2);
   }
+  assert.equal(textos.length,3); assert.equal(pdfs.length,4);
 });
 
-test("campaña expirada bloquea normal, combinado, manual y acuerdos",()=>{
-  const {api,el,textos,pdfs}=cargar("2027-01-04T15:00:00Z");
+test("después del 31/12/2026 las cuotas se emiten en normal, combinado, manual y acuerdos",()=>{
+  const {api,el,textos,pdfs,alertas}=cargar("2027-01-04T15:00:00Z");
   el("inputPrimeraCuota").value="2027-01-04"; el("manualPrimeraCuota").value="2027-01-04";
   api.actualizarEstadoPolitica();
-  assert.match(el("politicaEstado").textContent,/fuera de vigencia.*31\/12\/2026/);
-  api.calcularPropuestas(); assert.equal(api.generarTextoWhatsApp(6),""); api.generarPDF(6);
+  assert.match(el("politicaEstado").textContent,/cuotas: sin fecha tope/);
+  api.calcularPropuestas(); assert.match(api.generarTextoWhatsApp(6),/Vence: mié, 06\/01\/2027/); api.generarPDF(6);
   api.seleccion.set("60_6",{quita:60,cuotas:6}); api.copiarPropuestaCombinada();
+  el("manualDeuda").value="1000000"; el("manualCuotas").value="3"; el("manualCapital").value="248400";
   api.generarTextoManual(); api.generarPdfManual();
   el("inputDeuda").value="10000000"; el("inputMora").value="630";
   api.calcularAcuerdoDesdeFormulario("acuerdo0","pdf");
-  assert.equal(textos.length,0); assert.equal(pdfs.length,0);
+  assert.deepEqual(alertas,[]); assert.equal(textos.length,2); assert.equal(pdfs.length,3);
 });
 
 for (const [instante,dia,vence] of [["2026-11-16T15:00:00Z","2026-11-16","mié, 18/11/2026"],["2026-12-01T15:00:00Z","2026-12-01","jue, 03/12/2026"]]) {
@@ -467,7 +468,7 @@ for (const [instante,dia,vence] of [["2026-11-16T15:00:00Z","2026-11-16","mié, 
     const f=cargar(instante);
     f.el("inputPrimeraCuota").value=dia; f.el("manualPrimeraCuota").value=dia;
     f.api.actualizarEstadoPolitica();
-    assert.match(f.el("politicaEstado").textContent,/vigente hasta 31\/12\/2026/);
+    assert.match(f.el("politicaEstado").textContent,/hasta 85% de quita hasta el 31\/12\/2026/);
     f.api.calcularPropuestas();
     const r=f.api.estado().resultados;
     assert.deepEqual([1,2,3,4,5,6].map(c=>r[c].porcentaje),[85,80,80,60,60,60]);
@@ -482,7 +483,7 @@ for (const [instante,dia,vence] of [["2026-11-16T15:00:00Z","2026-11-16","mié, 
     assert.match(f.pdfs[0].texto,/PAGO CANCELATORIO DE CONTADO/);
     assert.match(f.pdfs[3].texto,new RegExp(vence.slice(5).replace(/\//g,"\\/")));
     f.api.renderizarTablaEscenarios(6411073);
-    assert.match(f.el("tablaEscenariosPolitica").textContent,/85%.*80% en 2 y 3.*31\/12\/2026/);
+    assert.match(f.el("tablaEscenariosPolitica").textContent,/85%.*31\/12\/2026.*80% en 2 y 3/);
     const filas=f.el("tablaEscenariosBody").children, fila=q=>filas.find(tr=>tr.dataset.quita===q);
     assert.notEqual(fila(85).children[1].textContent,"—");
     assert.notEqual(fila(80).children[3].textContent,"—");
@@ -493,9 +494,9 @@ for (const [instante,dia,vence] of [["2026-11-16T15:00:00Z","2026-11-16","mié, 
     f.api.copiarPropuestaCombinada();
     assert.equal(f.textos.length,3); assert.equal(f.pdfs.length,5);
     assert.match(f.textos[1],/80%/); assert.equal(f.textos[2].match(/Beneficio: /g).length,3);
-    // Primera cuota de 2 y 3 pagos en enero de 2027: bloqueada aun emitiendo en campaña.
+    // Primera cuota en enero de 2027: habilitada en todos los planes en cuotas.
     f.el("inputPrimeraCuota").value="2027-01-04";
-    assert.equal(f.api.generarTextoWhatsApp(3),""); assert.notEqual(f.api.generarTextoWhatsApp(6),"");
+    assert.notEqual(f.api.generarTextoWhatsApp(3),""); assert.notEqual(f.api.generarTextoWhatsApp(6),"");
   });
 
   test(`prórroga ${dia}: inversa, manual, Cancelación y TNA 0 emiten con vencimiento vigente`,()=>{
@@ -535,22 +536,23 @@ for (const [instante,dia,vence] of [["2026-11-16T15:00:00Z","2026-11-16","mié, 
   });
 }
 
-test("prórroga: el 31/12 es inclusivo y el vencimiento automático se recorta a esa fecha",()=>{
+test("el 31/12 es inclusivo para el 85% de contado; las cuotas conservan sus 48 hs y siguen en enero",()=>{
   const fin=cargar("2026-12-31T15:00:00Z");
   fin.el("inputPrimeraCuota").value="2026-12-31"; fin.api.calcularPropuestas();
   assert.equal(fin.api.estado().resultados[3].porcentaje,80);
-  assert.match(fin.api.generarTextoWhatsApp(3),/Vence: jue, 31\/12\/2026/);
+  assert.match(fin.api.generarTextoWhatsApp(1),/Vence: jue, 31\/12\/2026/);
+  assert.match(fin.api.generarTextoWhatsApp(3),/Vence: lun, 04\/01\/2027/);
   fin.api.generarPDF(1); assert.equal(fin.pdfs.length,1);
   const enero=cargar("2027-01-01T15:00:00Z");
   enero.el("inputPrimeraCuota").value="2027-01-01"; enero.api.calcularPropuestas();
   assert.equal(enero.api.estado().resultados[1].porcentaje,70);
-  assert.equal(enero.api.generarTextoWhatsApp(3),"");
+  assert.match(enero.api.generarTextoWhatsApp(3),/80%/);
 });
 
-test("index.html refleja la vigencia hasta el 31/12/2026 y la versión 2026-11-26b",()=>{
+test("index.html informa cuotas sin fecha tope y la versión 2026-12-22",()=>{
   assert.doesNotMatch(html,/31\/10|31 de octubre|en octubre|Campaña de octubre/);
-  assert.match(html,/31 de diciembre de 2026/);
-  assert.equal(html.match(/\?v=2026-11-26b/g).length,3);
+  assert.match(html,/Planes en cuotas sin fecha tope/); assert.doesNotMatch(html,/primera cuota hasta el/);
+  assert.equal(html.match(/\?v=2026-12-22/g).length,3);
 });
 
 test("alternativas muestra el saldo una vez y conserva los importes en un resumen breve",()=>{
@@ -581,12 +583,12 @@ test("alternativas conserva los centavos del saldo y el vencimiento común más 
   assert.equal(f.textos.length,1); assert.deepEqual(f.alertas,[]);
   assert.match(f.textos[0],/Saldo pendiente original con Banco Galicia: \$\s1\.000\.000,25/);
   assert.match(f.textos[0],/Saldo pendiente total con honorarios: \$\s1\.242\.000,32/);
-  assert.match(f.textos[0],/Válido hasta: 31\/12\/2026/);
+  assert.match(f.textos[0],/Válido hasta: 01\/01\/2027/);
 });
 
-test("vencimiento automático no sobrepasa 31 de diciembre",()=>{
+test("vencimiento automático sin plan: 48 hs hábiles sin tope",()=>{
   const {api}=cargar("2026-12-30T15:00:00Z");
-  assert.equal(api.getVencimiento(),"31/12/2026");
+  assert.equal(api.getVencimiento(),"01/01/2027");
   assert.equal(cargar("2026-10-30T15:00:00Z").api.getVencimiento(),"03/11/2026");
 });
 
@@ -669,7 +671,7 @@ test("la validez del mensaje respeta vencimiento manual y tope de campaña",()=>
   assert.match(texto,/Vence: sáb, 10\/10\/2026/);
   assert.match(texto,/Válida hasta la fecha indicada/); assert.doesNotMatch(texto,/48 hs/);
   const fin=cargar("2026-12-30T15:00:00Z"); fin.el("inputPrimeraCuota").value="2026-12-30";
-  fin.api.calcularPropuestas(); const cierre=fin.api.generarTextoWhatsApp(6);
+  fin.api.calcularPropuestas(); const cierre=fin.api.generarTextoWhatsApp(1);
   assert.match(cierre,/Vence: jue, 31\/12\/2026/); assert.doesNotMatch(cierre,/48 hs/);
 });
 

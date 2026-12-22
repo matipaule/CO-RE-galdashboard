@@ -5,6 +5,8 @@
 // fuera de campaña, sólo cancelación en un pago, hasta 70% de quita.
 // Prórroga confirmada por supervisión vía usuario el 29/10/2026: campaña hasta el 31/12/2026.
 // 26/11/2026: usuario confirma cancelación con seña futura y saldo único, con pauta de contado.
+// 22/12/2026: usuario informa que el banco respeta todo acuerdo con plan de pagos: los planes en
+// cuotas (y TNA 0%) ya no tienen fecha tope. "hasta" sólo rige para la quita del pago único.
 const POLITICA_GALICIA = Object.freeze({
   desde: "2026-10-07",
   hasta: "2026-12-31",
@@ -57,14 +59,17 @@ function minimoTotalGalicia(deuda, descuento) {
   return Number(techoEntero(BigInt(aCentavos(deuda)) * 1242n * BigInt(10000 - bps), 10000000n));
 }
 
+function esPagoUnicoGalicia({ cuotas, modalidad = "quita" } = {}) {
+  return modalidad === "quita" && cuotas === 1 || modalidad === "cancelacion_sena" && cuotas === 2;
+}
+
 function esCancelatorioHabitualGalicia({ cuotas, modalidad = "quita", fecha = hoyArgentina(), primeraCuota } = {}) {
-  const cancelatorio = modalidad === "quita" && cuotas === 1 || modalidad === "cancelacion_sena" && cuotas === 2;
-  return cancelatorio && fechaISOValida(fecha) && fechaISOValida(primeraCuota)
+  return esPagoUnicoGalicia({ cuotas, modalidad }) && fechaISOValida(fecha) && fechaISOValida(primeraCuota)
     && fecha >= POLITICA_GALICIA.desde && (fecha > POLITICA_GALICIA.hasta || primeraCuota > POLITICA_GALICIA.hasta);
 }
 
 function vencimientoMaximoGalicia(propuesta) {
-  return esCancelatorioHabitualGalicia(propuesta) ? null : POLITICA_GALICIA.hasta;
+  return esPagoUnicoGalicia(propuesta) && !esCancelatorioHabitualGalicia(propuesta) ? POLITICA_GALICIA.hasta : null;
 }
 
 function limiteQuitaGalicia(cuotas, deuda, contexto = null) {
@@ -151,12 +156,10 @@ function validarPropuestaGalicia({ deuda, cuotas, total, totalSinRedondeo = tota
   const errores = [];
   const cancelacionConSena = modalidad === "cancelacion_sena";
   const cuotasPauta = cancelacionConSena ? 1 : cuotas;
-  const fin = fechaTextoGalicia(POLITICA_GALICIA.hasta);
   const contexto = { cuotas, modalidad, fecha, primeraCuota };
-  const cancelatorioHabitual = esCancelatorioHabitualGalicia(contexto);
   const vencimientoMaximo = vencimientoMaximoGalicia(contexto);
-  if (!fechaISOValida(fecha) || fecha < POLITICA_GALICIA.desde || (fecha > POLITICA_GALICIA.hasta && !cancelatorioHabitual)) {
-    errores.push(`La campaña de financiación rige del ${fechaTextoGalicia(POLITICA_GALICIA.desde)} al ${fin}. Fuera de campaña sólo se permite cancelatorio en 1 pago con hasta 70% de quita.`);
+  if (!fechaISOValida(fecha) || fecha < POLITICA_GALICIA.desde) {
+    errores.push(`Las pautas rigen desde el ${fechaTextoGalicia(POLITICA_GALICIA.desde)}.`);
   }
   if (!fechaISOValida(primeraCuota) || primeraCuota < fecha) errores.push("Indicá una primera cuota válida, desde hoy.");
   if (vencimiento && (!fechaISOValida(vencimiento) || vencimiento < fecha || (vencimientoMaximo && vencimiento > vencimientoMaximo))) {
@@ -188,10 +191,6 @@ function validarPropuestaGalicia({ deuda, cuotas, total, totalSinRedondeo = tota
     else if (aCentavos(totalSinRedondeo) < minimoTotalGalicia(deuda, limite)) errores.push(`El importe supera la quita máxima de ${limite * 100}% para ${cancelacionConSena ? "la cancelación con seña y saldo único" : cuotas+" pago/s"}.`);
     if (quitaSolicitada !== null && (!Number.isFinite(quitaSolicitada) || quitaSolicitada < 0 || limite === null || quitaSolicitada > limite)) {
       errores.push("La quita anunciada supera la pauta del plan.");
-    }
-    // El inicio queda cubierto: primera cuota desde la emisión, y la emisión desde el inicio de campaña.
-    if (cuotasPauta >= 2 && cuotasPauta <= 3 && !(fechaISOValida(primeraCuota) && primeraCuota <= POLITICA_GALICIA.hasta)) {
-      errores.push(`En planes de hasta 3 pagos, la primera cuota debe ingresarse dentro de la campaña, hasta el ${fin}.`);
     }
     if (cuotasPauta >= 1 && cuotasPauta <= 9 && aCentavos(totalSinRedondeo) > aCentavos(calcularPlanGalicia(deuda, cuotasPauta, 0).totalSinRedondeo)) {
       errores.push("El total supera la deuda con honorarios; utilizá la modalidad de acuerdo correspondiente.");
