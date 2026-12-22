@@ -960,7 +960,7 @@ function actualizarLivePreview() {
   const inputBase = document.getElementById("inputBase");
   if (inputBase) {
     inputBase.value = (!isNaN(deuda) && deuda > 0)
-      ? new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(deuda * 1.242)
+      ? new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(redondearPesoGalicia(deuda * 1.242))
       : "";
   }
 

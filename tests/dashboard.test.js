@@ -46,7 +46,7 @@ function cargar(fecha = "2026-10-09T15:00:00Z") {
     globalThis.api = {calcularPropuestas,calcularInverso,calcularPlan,calcularAcuerdoDesdeFormulario,
       generarTextoWhatsApp,generarPDF,generarTextoManual,generarPdfManual,obtenerPlanManualGalicia,generarPDFDesdeSeleccion,
       crearTextoPropuestaGalicia,renderizarTablaEscenarios,toggleCeldaEscenario,copiarPropuestaCombinada,copiarWASeleccion,
-      getVencimiento,formatARS,actualizarPreviewManual,actualizarModalidadManual,actualizarEstadoPolitica,parsearNumero,
+      getVencimiento,formatARS,actualizarPreviewManual,actualizarModalidadManual,actualizarEstadoPolitica,parsearNumero,actualizarLivePreview,
       estado:()=>estadoActual, seleccion:_escSeleccion};
   `,sandbox);
   const valores = {
@@ -171,6 +171,14 @@ test("dashboard normal, tabla y WhatsApp usan los nuevos topes y los mismos impo
   assert.match(texto,/6 de \$\s103\.432/);
   assert.match(texto,/Importe: \$\s620\.592/);
   assert.equal(api.estado().resultados[6].pagos[0].banco+api.estado().resultados[6].pagos[0].honorarios,530837);
+});
+
+test("deuda actual + honorarios se muestra redondeada al peso siguiente",()=>{
+  const {api,el}=cargar();
+  for(const [deuda,esperado] of [["6411073","7.962.553"],["1000000","1.242.000"],["",""]]) {
+    el("inputDeuda").value=deuda; api.actualizarLivePreview();
+    assert.equal(el("inputBase").value,esperado);
+  }
 });
 
 test("tabla habilita 7, 8 y 9 sólo sobre 20 millones, no con honorarios ni al igualar",()=>{
